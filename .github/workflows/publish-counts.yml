@@ -65,6 +65,13 @@ jobs:
       - id: deploy_last
         if: steps.deploy_retry.outcome == 'failure'
         uses: actions/deploy-pages@v5
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          cp cloudflare/_headers public/_headers
+          npx --yes wrangler@4.166.0 deploy
       # After the deploy on purpose: a failed push never delays counts.json or top.json. Pushes made with GITHUB_TOKEN start no
       # new workflow run, and only public/ is published, so history/ is never served.
       - name: Daily history snapshot (one commit a UTC day)

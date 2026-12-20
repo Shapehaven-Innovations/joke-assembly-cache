@@ -1,0 +1,8 @@
+{
+  "name": "joke-assembly-cache",
+  "compatibility_date": "2026-12-20",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Only the built files in public/ are served.
+  "assets": { "directory": "public", "html_handling": "none" },
+}
