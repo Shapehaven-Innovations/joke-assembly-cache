@@ -8,18 +8,13 @@ permissions:
   # contents: write is needed only by the daily history snapshot step at the end. Its one small commit a day also keeps the
   # repository active, so GitHub never disables the schedule under the 60-day rule.
   contents: write
-  pages: write
-  id-token: write
 concurrency:
-  group: pages
+  group: publish
   cancel-in-progress: false
 jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url || steps.deploy_last.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,27 +39,6 @@ jobs:
       # Reads only data/samples.json and the clock: no secrets, no export, no network. A failure never blocks counts.json.
       - name: Build AI-readable files (never blocks counts)
         run: node scripts/build-ai-files.mjs data/samples.json public || echo "::warning::AI files were not built"
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: public
-      # GitHub can list no artifact for several seconds after the upload has finalized it, and deploy-pages looks only once
-      # ("No artifacts named github-pages were found", actions/deploy-pages#451). Retry the deploy inside this job: re-running
-      # the job uploads a second artifact with the same name, and the deploy then fails with "Multiple artifacts".
-      - id: deploy
-        uses: actions/deploy-pages@v5
-        continue-on-error: true
-      - if: steps.deploy.outcome == 'failure'
-        run: sleep 20
-      - id: deploy_retry
-        if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v5
-        continue-on-error: true
-      - if: steps.deploy_retry.outcome == 'failure'
-        run: sleep 60
-      - id: deploy_last
-        if: steps.deploy_retry.outcome == 'failure'
-        uses: actions/deploy-pages@v5
       - name: Deploy to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

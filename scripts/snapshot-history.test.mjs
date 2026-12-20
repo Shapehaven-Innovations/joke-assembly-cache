@@ -58,13 +58,13 @@ const WORKFLOW = fileURLToPath(new URL("../.github/workflows/publish-counts.yml"
 test("workflow: no keepalive, snapshot after deploy, check-usage still runs when the snapshot fails", () => {
   const yml = readText(WORKFLOW, "utf8");
   assert.equal(/keepalive/i.test(yml), false, "the keepalive step is replaced by the daily snapshot commit");
-  const deploy = yml.indexOf("actions/deploy-pages");
+  const deploy = yml.indexOf("wrangler@4.166.0 deploy");
   const snap = yml.indexOf("scripts/publish-snapshot.sh public/counts.json history");
   const top = yml.indexOf("node scripts/build-top.mjs public/counts.json history public/top.json");
   const check = yml.indexOf("node scripts/check-usage.mjs export.json");
-  assert.ok(top > 0 && top < yml.indexOf("actions/upload-pages-artifact"), "top.json is built before the upload");
+  assert.ok(top > 0 && top < yml.indexOf("wrangler@4.166.0 deploy"), "top.json is built before the deploy");
   assert.ok(/build-top\.mjs[^\n]*\|\| echo "::warning::/.test(yml), "a failed top.json never blocks counts.json");
-  assert.ok(snap > deploy, "the snapshot commit comes after the Pages deploy");
+  assert.ok(snap > deploy, "the snapshot commit comes after the Cloudflare deploy");
   assert.ok(check > snap, "check-usage is last");
   assert.ok(/!cancelled\(\) && steps\.export\.outcome == 'success'/.test(yml), "check-usage keeps !cancelled()");
   assert.ok(/id: export/.test(yml));

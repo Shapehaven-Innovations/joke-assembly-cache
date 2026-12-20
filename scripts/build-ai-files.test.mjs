@@ -186,19 +186,19 @@ test("CLI writes the files, defaults to the clock, and fails closed on bad input
   assert.notEqual(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8" }).status, 0);
 });
 
-test("workflow: the AI files step runs after the other builds and before the upload, with no secrets and no network", () => {
+test("workflow: the AI files step runs after the other builds and before the deploy, with no secrets and no network", () => {
   const yml = readFileSync(WORKFLOW, "utf8");
   const cmd = "node scripts/build-ai-files.mjs data/samples.json public";
   const at = yml.indexOf(cmd);
   assert.ok(at > 0, "build step exists");
   assert.ok(at > yml.indexOf("node scripts/build-top.mjs"), "after top.json");
   assert.ok(at > yml.indexOf("node scripts/build-counts.mjs"), "after counts.json");
-  assert.ok(at < yml.indexOf("actions/upload-pages-artifact"), "before the upload");
+  assert.ok(at < yml.indexOf("wrangler@4.166.0 deploy"), "before the deploy");
   assert.ok(new RegExp(`${cmd.replace(/\./g, "\\.")}[^\\n]*\\|\\| echo "::warning::`).test(yml), "never blocks counts");
   const start = yml.lastIndexOf("- name:", at);
   const step = yml.slice(start, yml.indexOf("\n      - ", at));
   assert.equal(/secrets\.|github\.token|EXPORT_KEY|EXPORT_URL|curl|fetch|\benv:/.test(step), false, "no secrets, env or network in the step");
-  assert.ok(/path: public\b/.test(yml), "the artifact is still public/ only");
-  assert.equal(/path:\s*(\.|history|export)/.test(yml), false, "history/ and export.json are not uploaded");
+  const config = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  assert.match(config, /"directory": "public"/, "history/ and export.json are not published");
   assert.equal(yml.includes("data/samples.json public/"), false);
 });
