@@ -1,3 +1,4 @@
 export.json
 public/counts.json
 public/top.json
+.wrangler/
