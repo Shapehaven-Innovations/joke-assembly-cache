@@ -2,18 +2,17 @@
 
 ## What this is
 
-This repository publishes the public, aggregate reaction counts (laughs and groans per joke) for the free Joke Assembly app. It serves small static files through GitHub Pages: `counts.json` (joke ids and two totals per joke) and `top.json` (the app's "Top jokes": up to 10 joke ids with a weekly laugh gain and up to 10 with all-time laughs; ids and integers only). `history/` holds one copy of `counts.json` per UTC day (newest 8, only jokes with 5+ reactions, never the raw export, never the usage block); it is not published. It contains no personal data, no user identifiers and no per-device information. This is not a commercial service and nothing here is sold or monetised; it exists only so the free app can show how other people reacted to a joke without every device querying the backend directly.
+This repository publishes the public, aggregate reaction counts (laughs and groans per joke) for the free Joke Assembly app. It serves small static files from a Cloudflare Worker (static files only): `counts.json` (joke ids and two totals per joke) and `top.json` (the app's "Top jokes": up to 10 joke ids with a weekly laugh gain and up to 10 with all-time laughs; ids and integers only). `history/` holds one copy of `counts.json` per UTC day (newest 8, only jokes with 5+ reactions, never the raw export, never the usage block); it is not published. It contains no personal data, no user identifiers and no per-device information. This is not a commercial service and nothing here is sold or monetised; it exists only so the free app can show how other people reacted to a joke without every device querying the backend directly.
 
-A scheduled GitHub Action calls the backend's private export endpoint with a key, runs `scripts/build-counts.mjs` to validate and trim the data, runs `scripts/build-top.mjs` to build `top.json`, and deploys the result to Pages.
+A scheduled GitHub Action calls the backend's private export endpoint with a key, runs `scripts/build-counts.mjs` to validate and trim the data, runs `scripts/build-top.mjs` to build `top.json`, and publishes the result with `wrangler deploy` (see `wrangler.jsonc`).
 
 ## One-time setup (owner)
 
 1. Create a new public repository named `joke-assembly-cache` under your account or organisation, and copy the contents of this folder (including the hidden `.github/` and `.gitignore`) to the root of that repository. Push to the default branch.
-2. In the repository go to Settings > Pages and set Source to "GitHub Actions".
-3. Recommended first: verify the domain at account level (your account or organisation Settings > Pages > Add a domain, then add the TXT record GitHub shows). Verification stops other accounts from taking over the domain if the Pages site is ever removed. Then, in the repository's Settings > Pages, set Custom domain to `cache-jokeassembly.shapehaveninnovations.com`, save, and tick "Enforce HTTPS" once the certificate has been issued (this can take a few minutes after DNS resolves).
-4. In your DNS zone for `shapehaveninnovations.com`, add a CNAME record with name `cache-jokeassembly` pointing to `<account-or-org>.github.io`, where `<account-or-org>` is the GitHub user or organisation that owns the repo. If the zone is on Cloudflare, set the record to "DNS only" (grey cloud), not proxied, so GitHub can issue the certificate.
-5. Go to Settings > Secrets and variables > Actions. Under Secrets add a repository secret `EXPORT_KEY` whose value is identical to the Worker's `EXPORT_KEY` secret. Under Variables add a repository variable `EXPORT_URL` with the value `https://<worker-host>/internal/export`, where `<worker-host>` is the hostname of the deployed Lounge Worker.
-6. Open the Actions tab, choose the `publish-counts` workflow and click "Run workflow" to publish the first snapshot. After that it runs on a schedule (see "How often it really runs").
+2. In Cloudflare create an API token with Workers Scripts: Edit, Workers Routes: Edit and Zone: Read, and add it as the repository secret `CLOUDFLARE_API_TOKEN`. Add the account ID as `CLOUDFLARE_ACCOUNT_ID`.
+3. The hostname is the route in `wrangler.jsonc`. It needs a proxied DNS record for that name in the zone.
+4. Go to Settings > Secrets and variables > Actions. Under Secrets add a repository secret `EXPORT_KEY` whose value is identical to the Worker's `EXPORT_KEY` secret. Under Variables add a repository variable `EXPORT_URL` with the value `https://<worker-host>/internal/export`, where `<worker-host>` is the hostname of the deployed Lounge Worker.
+5. Open the Actions tab, choose the `publish-counts` workflow and click "Run workflow" to publish the first snapshot. After that it runs on a schedule (see "How often it really runs").
 
 ## Usage alert (the Free plan has no notifications)
 
@@ -59,25 +58,21 @@ curl -s https://cache-jokeassembly.shapehaveninnovations.com/llms.txt
 
 The response should be JSON beginning `{"v":1,...` with a `generatedAt` timestamp and a `counts` object. The app shows counts after its next refresh (it only shows a joke's counts once that joke has at least 5 reactions).
 
-## If GitHub flags or removes the repo, Pages or the Action (runbook)
+## If GitHub flags or removes the repo or the Action (runbook)
 
 The app already protects itself: after two failed fetches of the static file (a file whose `generatedAt` is more than 6 hours old counts as failed) it falls back to the Worker's `/v1/counts` endpoint, at most once every 2 hours per device, and a miss on that endpoint is protected by the Worker's daily budget guard (a cached copy is served before the guard, so hits are not counted by it, though they are still Worker requests on the account). So an outage here degrades freshness but does not break the app.
 
 To move to another host with no app release:
 
 1. Keep `scripts/build-counts.mjs`, `scripts/build-top.mjs` and `scripts/snapshot-history.mjs` unchanged. The export and build steps stay the same on any host.
-2. If the new host is a new repository or a different CI system, re-create the `EXPORT_KEY` secret and the `EXPORT_URL` variable there; they do not carry over. In the workflow, replace only the Pages steps (`actions/configure-pages`, `actions/upload-pages-artifact` and the `actions/deploy-pages` attempts with their waits) with the new host's static-deploy step. For example, Cloudflare Pages with `wrangler pages deploy public --project-name <name>` (needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`), GitLab Pages (publish the `public` directory as the pages artifact), or Netlify (deploy the `public` directory). Add whatever credentials that host needs as repository or CI secrets, and remove the `pages: write` / `id-token: write` permissions and the `github-pages` environment if they are no longer needed.
+2. If the publisher moves to another repository or CI system, re-create the secrets and the `EXPORT_URL` variable there; they do not carry over. To change host, replace only the `Deploy to Cloudflare` step.
 3. Point a hostname at the new host and confirm both `counts.json` and `top.json` are served over HTTPS (the app derives the `top.json` URL from the first non-Worker `counts.json` source).
 4. Set the Worker variable `COUNTS_SOURCES` to the new URL. It accepts a comma-separated list, primary first, so you can keep the old URL second while it still works. Redeploy the Worker.
 5. The app picks up the new source from `/v1/config` within an hour; no app update is required.
 
 ## Why the file stays small and polite
 
-Only jokes with at least 5 reactions are published, which keeps `counts.json` to a few KB and avoids exposing very small, easily identifiable samples. Entries that are malformed (bad ids, negative or non-integer numbers) are dropped by the builder instead of being published. The app fetches the file with a plain GET (an ephemeral URLSession with no persistent HTTP cache, so no ETag revalidation) at most every 30 minutes per device, and the workflow refreshes it at most twice an hour on schedule, so the load on GitHub Pages is light.
-
-## Deploy retries
-
-GitHub sometimes does not list the uploaded Pages artifact for a few seconds, and `actions/deploy-pages` then fails with `No artifacts named "github-pages" were found`. The workflow tries the deploy up to three times, waiting 20 and then 60 seconds. A run that recovers is green and keeps the failed attempt's error annotation. If all three fail, wait for the next scheduled run or start a new one with "Run workflow"; do not use "Re-run jobs", which uploads a second artifact with the same name.
+Only jokes with at least 5 reactions are published, which keeps `counts.json` to a few KB and avoids exposing very small, easily identifiable samples. Entries that are malformed (bad ids, negative or non-integer numbers) are dropped by the builder instead of being published. The app fetches the file with a plain GET (an ephemeral URLSession with no persistent HTTP cache, so no ETag revalidation) at most every 30 minutes per device, and the workflow refreshes it at most twice an hour on schedule, so the load is light.
 
 ## How often it really runs
 
@@ -89,7 +84,7 @@ gh api "repos/OWNER/joke-assembly-cache/actions/workflows/publish-counts.yml/run
 
 ## Keeping the schedule alive (60-day rule)
 
-GitHub automatically disables scheduled workflows in a public repository when there has been no repository activity for 60 days. The daily snapshot step prevents that: it commits `history/YYYY-MM-DD.json` once a UTC day (message "history: 2026-10-13", authored by `github-actions[bot]`, no trailers). That is about 365 small commits a year, which keeps the repository active so the 60-day rule never triggers (owner decision D4). The step is skipped on forks and runs after the Pages deploy, so a failed push never delays `counts.json` or `top.json`. A failed push fails the run (the owner is emailed) and the next run retries, because today's file is still missing. The step is `scripts/publish-snapshot.sh`: each attempt first syncs the checkout to the branch tip (a scheduled run can start hours late on a stale commit, which once caused an add/add conflict on the same day's file), then decides whether today's file is missing, and retries a lost push race up to 3 times. Pushes made with the workflow token start no new run, and the concurrency group `pages` with `cancel-in-progress: false` serialises runs. This is why the job has `contents: write` permission.
+GitHub automatically disables scheduled workflows in a public repository when there has been no repository activity for 60 days. The daily snapshot step prevents that: it commits `history/YYYY-MM-DD.json` once a UTC day (message "history: 2026-10-13", authored by `github-actions[bot]`, no trailers). That is about 365 small commits a year, which keeps the repository active so the 60-day rule never triggers (owner decision D4). The step is skipped on forks and runs after the deploy, so a failed push never delays `counts.json` or `top.json`. A failed push fails the run (the owner is emailed) and the next run retries, because today's file is still missing. The step is `scripts/publish-snapshot.sh`: each attempt first syncs the checkout to the branch tip (a scheduled run can start hours late on a stale commit, which once caused an add/add conflict on the same day's file), then decides whether today's file is missing, and retries a lost push race up to 3 times. Pushes made with the workflow token start no new run, and the concurrency group `publish` with `cancel-in-progress: false` serialises runs. This is why the job has `contents: write` permission.
 
 If the schedule is ever disabled anyway, open the Actions tab, choose the `publish-counts` workflow and click "Enable workflow", or simply push any commit.
 

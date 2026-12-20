@@ -80,7 +80,7 @@ test("the workflow runs the usage check as the last step, after the counts were 
   const yml = readFileSync(WORKFLOW, "utf8");
   const check = yml.indexOf("node scripts/check-usage.mjs export.json");
   assert.ok(check > 0, "check step present");
-  assert.ok(check > yml.indexOf("actions/deploy-pages"), "runs after deploy");
+  assert.ok(check > yml.indexOf("wrangler@4.166.0 deploy"), "runs after deploy");
   assert.ok(check > yml.indexOf("Daily history snapshot"), "runs last");
   assert.equal(yml.includes("usage"), true);
   assert.equal(/counts\.json[^\n]*usage/.test(yml), false);
